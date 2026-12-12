@@ -2,7 +2,7 @@ import time
 
 import networkx as nx
 
-from .siriaisa.algorithm import find_independent_dominating_set
+from .siriaisa.algorithm import FINAL_NAME, final_candidates, find_independent_dominating_set
 
 from . import affine, reduction, utils
 
@@ -14,6 +14,36 @@ from . import affine, reduction, utils
 #: UNSATISFIABLE of that stage is an assumption, not a proof: the search may miss a set (the comment line
 #: "c decided by" and the stage "mids (assumption)" say so).
 ASSUME_SEARCH_COMPLETE = True
+
+#: Branching on a clause falsified by the MIDS search (_branch). Off by default: solve does not branch, and when the
+#: MIDS stages decide nothing the answer is the one of ASSUME_SEARCH_COMPLETE (UNSATISFIABLE by default, so that
+#: without branching every answer is SATISFIABLE or UNSATISFIABLE). With True (or solve(..., branching=True),
+#: or the option --branching of saty, batch_saty and test_saty) solve branches up to default_branch_depth(formula):
+#: a formula is then answered UNSATISFIABLE by branching (stage "mids (branching)") when every branch is proved
+#: unsatisfiable, and SATISFIABLE when a branch is satisfiable.
+BRANCHING = False
+
+#: Budgets of the Siriaisa 0.1.0 run on the graph with clause copies (reduction.reduce_cnf_to_mids_copies): its improvers
+#: are turned off, so the base strategies c0 to c13 (with c0 given the literal vertices as its feedback vertex set and
+#: its guided choices) do the work, in linear time, and c18 is the best of them, repaired. The guarantees used by
+#: _solve hold for c18 because |c18| <= |c0|.
+SIRIAISA_BUDGETS = dict(local_search_budget=0.0, search_rounds=0, search_budget=0.0, lns_budget=0.0,
+                        consensus_rounds=0, refine_budget=0.0, ils_budget=0.0, work_floor=0, final_floor=0)
+
+
+def siriaisa_on_copies(clauses):
+    """Siriaisa 0.1.0 on the graph G_{phi,W} of the residual formula `clauses` (reduction.reduce_cnf_to_mids_copies),
+    with the literal vertices as the feedback vertex set of c0 and N (the number of variables) as the lower bound.
+
+    Returns (S, N, W, graph, info): the output c18 of Siriaisa, N, the number W of copies, the graph and the
+    diagnostics of Siriaisa (info["c0_certified"] is True when c0 tried every independent subset of the literal
+    vertices, that is when 2N <= 8)."""
+    graph, num_variables, modulator, copies = reduction.reduce_cnf_to_mids_copies(clauses)
+    info = {}
+    found = final_candidates(graph, lower_bound=num_variables, modulator=modulator, info=info,
+                             **SIRIAISA_BUDGETS)[FINAL_NAME]
+    return found, num_variables, copies, graph, info
+
 
 def default_branch_depth(formula):
     """Depth of the branching on a clause falsified by the MIDS search: max(2, floor(log_3(m + n))) for a formula with m
@@ -111,19 +141,28 @@ def _solve_two_sat(clauses):
     assignment = {v if comp[v] > comp[-v] else -v for v in variables}
     return True, assignment
 
-def solve(formula, logger=None, stats=None, branch_depth=None):
+def solve(formula, logger=None, stats=None, branch_depth=None, branching=None):
     """Decide a CNF formula; see _solve. This wrapper is the final certification gate: a
     SATISFIABLE answer is returned only if the assignment is consistent (no variable with both
     signs) and contains a literal of every clause of the original formula; otherwise the
-    answer is downgraded to UNKNOWN."""
+    answer is downgraded to UNKNOWN.
+
+    `branching` (default BRANCHING, which is False) turns the branching on; `branch_depth` is then its largest depth
+    (default default_branch_depth(formula)). Without branching the depth is 0. The work of the top-level MIDS search
+    is max(1 + 2d, R / 10) times the work of a search, d being branch_depth when it is positive and
+    default_branch_depth(formula) otherwise, and R the number of searches of a branching to depth d at most, so the
+    top-level search is the same with and without branching."""
     stats = {} if stats is None else stats
     stats["comments"] = []
+    if branching is None:
+        branching = BRANCHING
     if branch_depth is None:
-        branch_depth = default_branch_depth(formula)
+        branch_depth = default_branch_depth(formula) if branching else 0
     stats["branch_depth"] = branch_depth
+    depth = branch_depth if branch_depth > 0 else default_branch_depth(formula)
     width = max(3, max((len(clause) for clause in formula), default=3))
-    runs = sum(width ** level for level in range(branch_depth + 1))   # searches of the whole branching, at most
-    effort = max(1 + 2 * branch_depth, -(-runs // 10))
+    runs = sum(width ** level for level in range(depth + 1))   # searches of a branching to depth `depth`, at most
+    effort = max(1 + 2 * depth, -(-runs // 10))
     satisfiability, answer = _solve(formula, logger, stats, branch_depth, effort, top=True)
     if satisfiability is True:
         if answer is None:
@@ -156,7 +195,15 @@ def _solve(formula, logger, stats, branch_depth, effort=1, top=False):
        that the whole branching runs at most; the top-level search runs once) and 1 on every branch, so the extra
        work is at most a tenth of the work of the branching.
        - the search dominates every vertex: its literals are an assignment, which is verified (SATISFIABLE); if it
-         does not satisfy the formula the answer is UNKNOWN;
+         does not satisfy the formula the next step runs;
+       - otherwise siriaisa_on_copies runs Siriaisa 0.1.0 on the graph G_{phi,W} (W copies of every clause vertex,
+         W the largest clause width; reduction.reduce_cnf_to_mids_copies) with the 2N literal vertices as the
+         feedback vertex set of c0 and N as the lower bound. Every independent dominating set of G_{phi,W} with at
+         most N vertices is a satisfying assignment, and every other one has more than N vertices. If Siriaisa's set
+         has at most N vertices, its literals are verified (SATISFIABLE). If it has more and c0 tried every
+         independent subset of the literal vertices (2N <= 8), the formula is unsatisfiable: for a satisfying
+         assignment tau, the subset of the literals of tau gives c0 the set of these N literals, and the output is no
+         larger than c0 (UNSATISFIABLE, proved);
        - otherwise, if branch_depth > 0, the formula is split on a shortest clause C falsified by the literals of the
          set completed with False (the formula implies C, so it is satisfiable iff some formula + [l], l in C, is) and
          each branch is decided by _solve with branch_depth - 1: SATISFIABLE if a branch is, UNSATISFIABLE if every
@@ -267,10 +314,30 @@ def _solve(formula, logger, stats, branch_depth, effort=1, top=False):
             stats["comments"].append(f"c decided by: MIDS graph (independent dominating set without clause vertices, N = {occurrences} variables)")
             return True, full
         log("MIDS: the decoded assignment does not satisfy the formula")
-        stats["stage"] = "mids (undecided)"
-        stats["comments"].append(f"c MIDS graph: {graph.number_of_nodes()} vertices; the decoded assignment does "
-                                 f"not satisfy the formula")
-        return None, None
+
+    started = time.time()
+    chosen, num_variables, copies, copy_graph, siriaisa_info = siriaisa_on_copies(clauses)
+    certified = bool(siriaisa_info.get("c0_certified"))
+    stats.update(siriaisa_seconds=time.time() - started, siriaisa_vertices=copy_graph.number_of_nodes(),
+                 siriaisa_edges=copy_graph.number_of_edges(), siriaisa_copies=copies, siriaisa_size=len(chosen),
+                 siriaisa_certified=certified)
+    log(f"Siriaisa on the graph with {copies} copies of every clause: {len(chosen)} vertices "
+        f"(N = {num_variables}, c0 certified: {certified})")
+    if len(chosen) <= num_variables:
+        ok, full = check(formula, solution, reduction.decode_mids(chosen, max_variable))
+        if ok:
+            log("Siriaisa: decoded assignment verified")
+            stats["stage"] = "mids (siriaisa)"
+            stats["comments"].append(f"c decided by: Siriaisa on the graph with {copies} copies of every clause "
+                                     f"(independent dominating set of N = {num_variables} vertices)")
+            return True, full
+    elif certified:
+        log("Siriaisa: c0 tried every independent subset of the literal vertices and found no set of N vertices")
+        stats["stage"] = "mids (c0 certificate)"
+        stats["comments"].append(f"c decided by: Siriaisa's c0 on the graph with {copies} copies of every clause "
+                                 f"(every independent subset of the {2 * num_variables} literal vertices tried, "
+                                 f"{len(chosen)} > N = {num_variables} vertices)")
+        return False, None
 
     if branch_depth > 0:
         decided = _branch(formula, clauses, solution, literals, unsatisfied, logger, stats, branch_depth)

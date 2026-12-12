@@ -1,0 +1,5 @@
+script,status,exit_code,seconds,log
+small_formulas,ok,0,0.501,results\run_all\small_formulas.log
+medium_formulas,ok,0,22.229,results\run_all\medium_formulas.log
+large_formulas,ok,0,202.107,results\run_all\large_formulas.log
+counterexample_search,ok,0,3.964,results\run_all\counterexample_search.log

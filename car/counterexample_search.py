@@ -183,10 +183,10 @@ def write_dimacs(path, formula, comments):
             handle.write(" ".join(map(str, clause)) + " 0\n")
 
 
-def run(name, family, setting, variant, formula):
+def run(name, family, setting, variant, formula, branching=False):
     stats = {}
     started = time.time()
-    satisfiability, answer = algorithm.solve(formula, stats=stats)
+    satisfiability, answer = algorithm.solve(formula, stats=stats, branching=branching)
     seconds = time.time() - started
     if satisfiability is True:
         correct = "yes" if utils.satisfies(formula, answer) else "NO"
@@ -220,6 +220,7 @@ def main():
     arguments.add_argument("-o", "--output", default=os.path.join(REPO, "car", "counterexample_search_results.csv"))
     arguments.add_argument("--counterexamples", default=os.path.join(REPO, "car", "counterexamples"),
                            help="folder of the DIMACS files of the counterexamples")
+    arguments.add_argument("--branching", action="store_true", help="branch on a clause falsified by the MIDS search (off by default)")
     args = arguments.parse_args()
 
     rng = random.Random(args.seed)
@@ -248,7 +249,7 @@ def main():
                         break
                     formula = base if variant == 0 else relabel(base, rng, gaps=variant % 2 == 0)
                     name = f"{family}-n{size}-s{setting:g}-{repetition}-v{variant}"
-                    row = run(name, family, setting, variant, formula)
+                    row = run(name, family, setting, variant, formula, args.branching)
                     rows.append(row)
                     print(f"{name:<34}{row['variables']:>5}{row['clauses']:>6} {row['answer']:<8} {row['correct']:<8} "
                           f"{row['stage']:<20}{row['satypy_seconds']:>10}", flush=True)

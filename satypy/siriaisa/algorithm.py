@@ -1,15 +1,15 @@
-# Version: v0.0.8
-# Modified on 31/10/2026
+# Version: v0.1.0
+# Modified on 11/12/2026
 # Author: Frank Vega
 
 """
 Ensemble heuristic for the Minimum Independent Dominating Set (MIDS) problem
-(Siriaisa, version 0.0.8).
+(Siriaisa, version 0.1.0).
 
 An independent dominating set is exactly a maximal independent set.
 :func:`find_independent_dominating_set` runs the ensemble of Salvador 0.1.4
 (seventeen strategies) adapted to independent domination, together with the
-phases of Esperanza 0.1.6 and a degree-splitting strategy, eighteen strategies
+phases of Esperanza 0.1.6 and a degree-splitting strategy, nineteen strategies
 numbered in the order in which they are computed: the base strategies first,
 the improvers last. The key of the adaptation: where
 Salvador builds a *bipartite* structure and solves vertex cover on it exactly
@@ -21,10 +21,23 @@ pruning and of the MaximizeSolution pass of Salvador and Esperanza).
 
 Base strategies
 
-* c1  -- spanning-tree peeling (Siriaisa 0.0.7, now linear): round by round,
-  a maximum spanning forest of the residual graph (edge weight deg(u) + deg(v),
-  Kruskal with the edges bucket-sorted by their integer weights) solved by the
-  tree DP, an independent subset kept, it and its neighbours removed.
+* c0  -- certified almost-tree candidate (Salvador c0, almost-bipartite -> almost-tree,
+  :mod:`siriaisa.almost_tree`): a feedback vertex set ``X`` (supplied, or computed by the
+  reducing-peeling of c11) leaves a forest; for every independent subset ``I`` of ``X`` (the part
+  of the solution inside ``X``) the forest ``G - X - N(I)`` is solved exactly by the tree DP and
+  the still undominated vertices of ``X`` are completed by a maximal independent set. With
+  ``|X| <= max_modulator`` every ``I`` is tried: at most ``i(G) + |X|`` vertices, with the
+  certified lower bound ``min_I (|I| + |D_I|) <= i(G)``; ``O(2^|X| (n + m))``. After c13, c0 is
+  replaced by the smallest of itself and the guided choices (:func:`siriaisa.almost_tree.guided_ids`):
+  ``I`` taken from the candidates c1..c13 (``I = C & X``, and the vertices of ``X`` that most of them
+  choose), each with the plain and the conditioned forest solve; a constant number of linear
+  passes. With every candidate available, the bound ``i(G) + |X|`` holds whenever one of these
+  choices is the part ``D* & X`` of a minimum independent dominating set ``D*``.
+* c1  -- spanning-tree peeling: round by round, a maximum spanning forest of
+  the residual graph (edge weight deg(u) + deg(v), Kruskal with the edges
+  bucket-sorted by their integer weights, the pointer steps of the union-find
+  charged to a linear work counter) solved by the tree DP, an independent
+  subset kept, it and its neighbours removed.
 * c2  -- maximal matching (Hvala/Salvador c2): the endpoints of the NetworkX
   minimum maximal matching dominate the graph; repaired and completed.
 * c3  -- max-gain greedy (Hvala/Salvador c3): the undominated vertex that
@@ -44,7 +57,7 @@ Base strategies
   forests, each solved exactly by the tree DP, in several layer orders.
 * c10 -- forest core DP (Salvador c10/c12: core fixed from a reference, the rest
   exact): the first induced-forest layer is re-solved exactly with the rest of
-  the graph fixed from the best of c1..c9; exact (minimum) when the graph is a
+  the graph fixed from the best of c0..c9; exact (minimum) when the graph is a
   forest.
 * c11 -- feedback-core forest DP (Salvador's c11 reducing-peeling, with a
   forest in place of the bipartite subdivision,
@@ -55,7 +68,7 @@ Base strategies
   end to the core), otherwise the vertex of largest residual degree peeled --
   and the remaining
   forest is solved exactly for three choices on the core (that of the best of
-  c1..c10, no core vertex, the greedy solution of the core); the smallest kept.
+  c0..c10, no core vertex, the greedy solution of the core); the smallest kept.
   Exact on forests.
 * c12 -- Caro--Wei baseline (Esperanza phase 1): minimum-degree greedy.
 * c13 -- degree splitting at k = floor(sqrt(n)) (:mod:`siriaisa.degree_split`):
@@ -73,15 +86,15 @@ Improvers
 * c15 -- budgeted descent + weighted swap search
   (:func:`siriaisa.local_search.improve_ids`; Esperanza's local restarts and
   local search turned around to shrink the set, with the NuMVC-style weighted
-  swap moves of :mod:`siriaisa.weighted_search`) from the best of c1..c14.
+  swap moves of :mod:`siriaisa.weighted_search`) from the best of c0..c14.
 * c16 -- reduce-and-search: rounds of weighted swap search alternated with the
   forest large-neighbourhood search (:func:`siriaisa.forest_dp.forest_lns`:
   every induced-forest layer re-solved exactly in the context of the current
-  set), from the best of c1..c15.
+  set), from the best of c0..c15.
 * c17 -- consensus forcing (:mod:`siriaisa.consensus_force`): the vertices
   selected by all/most of c1..c16 are forced and the residual graph is solved
   again.
-* c18 -- refinement of every candidate c1..c17: forest large-neighbourhood
+* c18 -- refinement of every candidate c0..c17: forest large-neighbourhood
   search and local search on each, a longer search on the best (with its own
   constant work floor ``final_floor``: on cubic graphs the nearest smaller
   solution can differ from the best one in about a third of the vertices); the
@@ -92,17 +105,18 @@ solved by the exact forest solver with the ensemble as context.
 
 Running time: no step uses a comparison sort (every sort is a counting sort
 on integer keys at most n + m); c1 (Kruskal on bucket-sorted edges) and c9
-(layering) use union-find with union by size and path halving, so they cost
-``O((n + m) alpha(n))`` within their work budgets (``alpha`` the inverse
-Ackermann function, as in Salvador's c1); every other base strategy is
-``O(n + m)``; the improvers have fixed work budgets in units of ``n + m``
-plus a constant floor. With the default parameters the whole ensemble runs in
-``O((n + m) alpha(n))`` time, linear up to the inverse Ackermann factor
-(expected time, for the hash tables of vertex labels and of c11's residual
-multigraph).
+(layering) use union-find with union by size and path halving, and every
+pointer step of a find is charged to a counter limited to
+``FIND_FACTOR * budget * (n + m)`` steps (``budget`` the work budget of the
+strategy, in units of ``n + m``): when the counter runs out the strategy stops
+as it does when its work budget runs out, so c1 and c9 are ``O(n + m)`` in the
+worst case; every other base strategy is ``O(n + m)``; the improvers have fixed
+work budgets in units of ``n + m`` plus a constant floor. With the default
+parameters the whole ensemble runs in ``O(n + m)`` time, linear (expected time,
+for the hash tables of vertex labels and of c11's residual multigraph).
 
 MIDS is NP-hard, also on bipartite graphs, and hard to approximate in general;
-on forests c1, c9, c10 and c11 (hence c18) are optimal.
+on forests c0, c1, c9, c10 and c11 (hence c18) are optimal.
 """
 
 from __future__ import annotations
@@ -113,7 +127,7 @@ from typing import Any, Dict, Hashable, Iterable, List, Optional, Set
 
 import networkx as nx
 
-from . import bipartite, consensus_force, degree_split, forbidden_search, forest_dp, forest_layers, heuristics, local_search
+from . import almost_tree, bipartite, consensus_force, degree_split, forbidden_search, forest_dp, forest_layers, heuristics, local_search
 
 _INF = float("inf")
 
@@ -124,6 +138,8 @@ _FREE = 2  # v is not in the set, not dominated by children (parent must be in)
 
 #: Spanning-tree peeling budget (c1), in units of (n + m).
 DEFAULT_TREE_BUDGET: float = 40.0
+#: Pointer steps allowed to the union-find of c1 and of c9, as a multiple of their work budgets.
+FIND_FACTOR: float = forest_layers.FIND_FACTOR
 #: Induced-forest layering budget (c9), in units of (n + m), and layer orders tried per component.
 DEFAULT_LAYER_BUDGET: float = forest_layers.DEFAULT_LAYER_BUDGET
 DEFAULT_LAYER_ORDERS: int = forest_layers.DEFAULT_MAX_ORDERS
@@ -145,6 +161,7 @@ DEFAULT_FINAL_FLOOR: int = 24_000_000
 
 #: Human-readable names of the strategies, in evaluation order.
 CANDIDATE_NAMES: Dict[str, str] = {
+    "c0": "certified almost-tree candidate: feedback vertex set X, every independent I of X, forest DP on G-X-N(I)",
     "c1": "spanning-tree peeling (tree DP), budgeted",
     "c2": "maximal matching endpoints (NetworkX min maximal matching)",
     "c3": "max-gain greedy",
@@ -154,15 +171,15 @@ CANDIDATE_NAMES: Dict[str, str] = {
     "c7": "BFS spanning-forest core + tree DP",
     "c8": "DFS spanning forest + tree DP",
     "c9": "induced-forest layers solved by the tree DP, several orders",
-    "c10": "forest core DP: first forest layer exact, rest fixed from best of c1..c9",
+    "c10": "forest core DP: first forest layer exact, rest fixed from best of c0..c9",
     "c11": "feedback-core peeling + conditioned forest DP (3 core choices)",
     "c12": "Caro-Wei minimum-degree greedy (Esperanza baseline)",
     "c13": "degree splitting at floor(sqrt(n)) + repair with pruning",
     "c14": "union re-prune of c2..c8",
-    "c15": "descent + weighted swap search from the best of c1..c14",
-    "c16": "reduce-and-search: swap search + forest LNS rounds, from the best of c1..c15",
+    "c15": "descent + weighted swap search from the best of c0..c14",
+    "c16": "reduce-and-search: swap search + forest LNS rounds, from the best of c0..c15",
     "c17": "consensus forcing: vertices in all/most of c1..c16 forced, rest re-solved",
-    "c18": "refinement of c1..c17 (forest LNS + local search), best kept",
+    "c18": "refinement of c0..c17 (forest LNS + local search), best kept",
 }
 FINAL_NAME: str = "c18"
 #: The candidates whose union c14 re-prunes.
@@ -310,17 +327,18 @@ def tree_minimum_independent_dominating_set(T: nx.Graph) -> Set[Hashable]:
 # ---------------------------------------------------------------------------
 
 
-def _find(parent: List[int], x: int) -> int:
+def _find(parent: List[int], x: int, steps: List[int]) -> int:
+    """Root of ``x`` with path halving; every pointer step adds one to ``steps[0]``."""
     while parent[x] != x:
         parent[x] = parent[parent[x]]
         x = parent[x]
+        steps[0] += 1
     return x
 
 
 def spanning_tree_peeling(adj: List[List[int]], tree_budget: float = DEFAULT_TREE_BUDGET,
-                          info: Optional[dict] = None) -> List[int]:
-    """Strategy c1 on the index graph ``adj``: the spanning-tree peeling of version 0.0.7 in
-    linear time.
+                          info: Optional[dict] = None, find_factor: float = FIND_FACTOR) -> List[int]:
+    """Strategy c1 on the index graph ``adj``: the spanning-tree peeling, in linear time.
 
     Round by round, on the residual graph ``R`` (initially ``G``): a maximum spanning forest
     of ``R`` (edge weight ``deg_R(u) + deg_R(v)``) is computed by Kruskal's algorithm with the
@@ -328,16 +346,22 @@ def spanning_tree_peeling(adj: List[List[int]], tree_budget: float = DEFAULT_TRE
     is a counting sort) and a union-find structure with union by size and path halving; the
     forest is solved exactly by the tree DP; a maximal ``G``-independent subset of the forest
     optimum is kept, vertices of larger residual degree first (counting sort); the kept
-    vertices and their neighbours are removed and the next round works on what is left. This
-    is the 0.0.7 loop (one maximum spanning tree per component per round) without the
-    ``O(m log m)`` comparison sort. A round costs ``O((n_R + m_R) alpha(n))``; the rounds stop
-    when the total work would exceed ``tree_budget * (n + m)``, and the vertices left then
-    (undominated, not adjacent to the kept set) are left to the completion pass. Worst case
-    ``O((n + m) alpha(n))``. Returns the kept vertices (independent). ``info`` receives
-    ``iterations`` (rounds) and ``exhausted``."""
+    vertices and their neighbours are removed and the next round works on what is left.
+
+    Two counters bound the work. A round is charged ``4 (n_R + m_R)`` units, and the rounds
+    stop when the total would exceed ``tree_budget * (n + m)``. Every pointer step of a find
+    is charged to a second counter; when it exceeds ``find_factor * tree_budget * (n + m)``
+    Kruskal's algorithm stops adding edges (the edges added so far are a forest of ``R``),
+    the round is finished on that forest and it is the last round. The vertices left when the
+    rounds stop (undominated, not adjacent to the kept set) are left to the completion pass.
+    Apart from the finds, a round costs ``O(n_R + m_R)``, so the worst case is ``O(n + m)``.
+    Returns the kept vertices (independent). ``info`` receives ``iterations`` (rounds),
+    ``exhausted`` and ``find_steps``."""
     n = len(adj)
     m = sum(len(a) for a in adj) // 2
     limit = tree_budget * (n + m)
+    find_limit = find_factor * limit
+    steps = [0]
     work = float(n + m)
     alive = [True] * n
     rest = list(range(n))
@@ -371,7 +395,7 @@ def spanning_tree_peeling(adj: List[List[int]], tree_budget: float = DEFAULT_TRE
             fadj[v] = []
         for b in reversed(buckets):
             for u, v in b:
-                ru, rv = _find(parent, u), _find(parent, v)
+                ru, rv = _find(parent, u, steps), _find(parent, v, steps)
                 if ru != rv:
                     if size[ru] < size[rv]:
                         ru, rv = rv, ru
@@ -379,6 +403,11 @@ def spanning_tree_peeling(adj: List[List[int]], tree_budget: float = DEFAULT_TRE
                     size[ru] += size[rv]
                     fadj[u].append(v)
                     fadj[v].append(u)
+                if steps[0] > find_limit:
+                    exhausted = True
+                    break
+            if exhausted:
+                break
         # Exact MIDS of the forest (index lists with the forest adjacency).
         for v in rest:
             inside[v] = rounds
@@ -400,8 +429,10 @@ def spanning_tree_peeling(adj: List[List[int]], tree_budget: float = DEFAULT_TRE
             for y in adj[v]:
                 alive[y] = False
         rest = [v for v in rest if alive[v]]
+        if exhausted:  # the find counter ran out: this was the last round
+            break
     if info is not None:
-        info.update({"iterations": rounds, "exhausted": exhausted})
+        info.update({"iterations": rounds, "exhausted": exhausted, "find_steps": steps[0]})
     return kept_all
 
 
@@ -452,14 +483,30 @@ def final_candidates(
     final_floor: int = DEFAULT_FINAL_FLOOR,
     return_refined: bool = False,
     info: Optional[dict] = None,
+    lower_bound: Optional[int] = None,
+    modulator=None,
+    max_modulator: int = almost_tree.DEFAULT_MAX_MODULATOR,
 ):
-    """Every strategy of Siriaisa 0.0.8 (``c1``...``c18``) by name, as sets of vertices of
-    ``graph``; ``c18`` is the returned solution and ``|c18| <= min(|c1|, ..., |c17|)``.
+    """Every strategy of Siriaisa 0.1.0 (``c0``...``c18``) by name, as sets of vertices of
+    ``graph``; ``c18`` is the returned solution and ``|c18| <= min(|c0|, ..., |c17|)``.
+
+    ``modulator`` (optional) is a feedback vertex set of ``graph`` (``graph`` minus it is a
+    forest) supplied by the caller; without one, c0 computes its own. With
+    ``|modulator| <= max_modulator`` c0 is certified: ``|c0| <= i(G) + |X|``, hence
+    ``|c18| <= i(G) + |X|``, and ``info["c0_lower_bound"]`` is a lower bound on ``i(G)``.
+    ``ValueError`` when a supplied ``modulator`` leaves a cycle.
 
     With ``return_refined=True`` the result is ``(candidates, refined)``, where
     ``refined[name]`` is the c18 refinement of candidate ``name``. ``info`` (optional dict)
-    receives diagnostics prefixed by the strategy. Running time ``O((n + m) alpha(n))`` for the
-    default parameters.
+    receives diagnostics prefixed by the strategy. Running time ``O(n + m)`` for the default
+    parameters.
+
+    ``lower_bound`` (optional) is a lower bound on the minimum independent dominating set size
+    known to the caller; it is combined with the certified bound ``sum ceil(n_c / (Delta_c + 1))``
+    (the larger is used). When the smallest of ``c1``...``c13`` has at most that many vertices it
+    is optimal, and the improvers are skipped: ``c14``...``c18`` are then that set. The caller is
+    responsible for the bound being correct. With ``None`` the improvers always run and the
+    result is the same as without the argument.
     """
     G = _clean_graph(graph)
     if G.number_of_nodes() == 0:
@@ -471,6 +518,13 @@ def final_candidates(
     complete = local_search.complete_ids
 
     # ---- Base strategies ----
+    c0_info: dict = {}
+    supplied = None
+    if modulator is not None:
+        index = {v: i for i, v in enumerate(nodes)}
+        supplied = [index[v] for v in modulator if v in index]
+    c0_modulator = almost_tree.resolve_modulator(adj, supplied)
+    cands["c0"] = almost_tree.almost_tree_ids(adj, c0_modulator, max_modulator, c0_info)
     tree_info: dict = {}
     cands["c1"] = complete(adj, spanning_tree_peeling(adj, tree_budget, tree_info))
     cands["c2"] = complete(adj, heuristics.matching_seed(adj))
@@ -490,7 +544,9 @@ def final_candidates(
         c = comp[v]
         comp_n[c] = comp_n.get(c, 0) + 1
         comp_d[c] = max(comp_d.get(c, 0), len(adj[v]))
-    lower_bound = sum(-(-comp_n[c] // (comp_d[c] + 1)) for c in comp_n)
+    certified_bound = sum(-(-comp_n[c] // (comp_d[c] + 1)) for c in comp_n)
+    given_bound = lower_bound
+    lower_bound = certified_bound if given_bound is None else max(certified_bound, given_bound)
     # Size-scaled work floors: min(floor, c (n + m)^2) -- still constants, so the running time
     # stays linear, but a small graph no longer pays for millions of units of work.
     nm = n + sum(len(a) for a in adj) // 2
@@ -512,8 +568,27 @@ def final_candidates(
     cands["c12"] = heuristics.caro_wei_ids(adj)
     split_info: dict = {}
     cands["c13"] = degree_split.degree_split_ids(adj, split_info)
+    # c0, guided: the part of the solution inside the modulator taken from c1..c13.
+    guided = almost_tree.guided_ids(adj, c0_modulator, [cands[f"c{i}"] for i in range(1, 14)], c0_info)
+    if sum(guided) < sum(cands["c0"]):
+        cands["c0"] = guided
 
-    # ---- Improvers ----
+    # ---- Improvers (skipped when a base strategy already reaches the lower bound) ----
+    early = given_bound is not None and sum(_best(cands)) <= lower_bound
+    if early:
+        reached = list(_best(cands))
+        for name in ("c14", "c15", "c16", "c17"):
+            cands[name] = reached
+        return _finish(G, nodes, cands, reached, {name: reached for name in cands}, return_refined, info, {
+            "components": len(is_bip), "lower_bound": lower_bound, "early_exit": True,
+            **{f"c0_{k}": v for k, v in c0_info.items()},
+            "bipartite_components": sum(is_bip), "is_bipartite": all(is_bip),
+            "c1_iterations": tree_info["iterations"], "c1_exhausted": tree_info["exhausted"],
+            "c1_find_steps": tree_info["find_steps"],
+            **{f"c9_{k}": v for k, v in layer_info.items()}, "c10_exact": c10_exact,
+            **{f"c11_{k}": v for k, v in c11_info.items()},
+            **{f"c13_{k}": v for k, v in split_info.items()},
+        })
     votes = [0] * n
     for k in C13_INPUT_NAMES:
         for v in _members(cands[k]):
@@ -556,6 +631,28 @@ def final_candidates(
     if sum(final) > sum(top):
         final = top
 
+    return _finish(G, nodes, cands, final, refined, return_refined, info, {
+        "components": ncomp,
+        "lower_bound": lower_bound,
+        "early_exit": False,
+        **{f"c0_{k}": v for k, v in c0_info.items()},
+        "bipartite_components": sum(is_bip),
+        "is_bipartite": all(is_bip),
+        "c1_iterations": tree_info["iterations"],
+        "c1_exhausted": tree_info["exhausted"],
+        "c1_find_steps": tree_info["find_steps"],
+        **{f"c9_{k}": v for k, v in layer_info.items()},
+        "c10_exact": c10_exact,
+        **{f"c11_{k}": v for k, v in c11_info.items()},
+        **{f"c13_{k}": v for k, v in split_info.items()},
+        **{f"c17_{k}": v for k, v in cons_info.items()},
+    })
+
+
+def _finish(G: nx.Graph, nodes: List[Any], cands: Dict[str, List[bool]], final: List[bool],
+            refined: Dict[str, List[bool]], return_refined: bool, info: Optional[dict], stats: dict):
+    """Vertex sets of the candidates and of the final solution, each verified to be an
+    independent dominating set of ``G``; ``info`` receives ``stats``."""
     def to_set(in_s: List[bool]) -> Set[Any]:
         return {nodes[v] for v in _members(in_s)}
 
@@ -565,19 +662,7 @@ def final_candidates(
         if not verify_independent_dominating_set(G, S):
             raise RuntimeError(f"internal error: candidate {name} is not an independent dominating set")
     if info is not None:
-        info.update({
-            "components": ncomp,
-            "lower_bound": lower_bound,
-            "bipartite_components": sum(is_bip),
-            "is_bipartite": all(is_bip),
-            "c1_iterations": tree_info["iterations"],
-            "c1_exhausted": tree_info["exhausted"],
-            **{f"c9_{k}": v for k, v in layer_info.items()},
-            "c10_exact": c10_exact,
-            **{f"c11_{k}": v for k, v in c11_info.items()},
-            **{f"c13_{k}": v for k, v in split_info.items()},
-            **{f"c17_{k}": v for k, v in cons_info.items()},
-        })
+        info.update(stats)
     if return_refined:
         ref_sets = {name: to_set(in_s) for name, in_s in refined.items()}
         ref_sets[FINAL_NAME] = out[FINAL_NAME]
@@ -585,11 +670,19 @@ def final_candidates(
     return out
 
 
-def find_independent_dominating_set(graph: nx.Graph, forbidden: Optional[Iterable[Any]] = None,
+def find_independent_dominating_set(graph: nx.Graph, lower_bound: Optional[int] = None,
+                                    modulator=None, forbidden: Optional[Iterable[Any]] = None,
                                     info: Optional[dict] = None, effort: float = 1.0) -> Set[Any]:
     """
-    Approximate MIDS with the Siriaisa 0.0.8 ensemble (``c18``, the smallest refined
-    candidate), in ``O((n + m) alpha(n))`` time.
+    Approximate MIDS with the Siriaisa 0.1.0 ensemble (``c18``, the smallest refined
+    candidate), in ``O(n + m)`` time.
+
+    ``lower_bound`` (optional) is a lower bound on the minimum known to the caller: when a base
+    strategy reaches it, that set is optimal and is returned without running the improvers (see
+    :func:`final_candidates`).
+
+    ``modulator`` (optional) is a feedback vertex set of ``graph`` for the certified c0 candidate
+    (see :func:`final_candidates`); without one c0 computes its own.
 
     Without ``forbidden`` the result is always independent and dominating in ``graph``.
 
@@ -600,7 +693,7 @@ def find_independent_dominating_set(graph: nx.Graph, forbidden: Optional[Iterabl
     set need not exist. ``effort`` multiplies the work of the search.
     """
     if forbidden is None:
-        return final_candidates(graph)[FINAL_NAME]
+        return final_candidates(graph, lower_bound=lower_bound, modulator=modulator, info=info)[FINAL_NAME]
     G = _clean_graph(graph)
     nodes, index, adj = _index_graph(G)
     banned = set(forbidden)

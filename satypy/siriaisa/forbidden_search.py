@@ -1,9 +1,9 @@
-# Version: v0.0.8
+# Version: v0.1.0
 # Created on 08/11/2026
 # Author: Frank Vega
 
 """
-Independent dominating set that avoids a set of forbidden vertices (Siriaisa 0.0.8).
+Independent dominating set that avoids a set of forbidden vertices (Siriaisa 0.1.0).
 
 Given a graph and a set ``F`` of forbidden vertices, the search looks for a set ``S`` of vertices such that
 

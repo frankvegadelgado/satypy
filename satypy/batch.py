@@ -6,7 +6,8 @@ import argparse
 from . import utils
 from . import app
 
-def sat_solver(inputDirectory, verbose=False, timed=False, log=False, bruteForce=False, approximation=False, count=False):
+def sat_solver(inputDirectory, verbose=False, timed=False, log=False, bruteForce=False, approximation=False, count=False,
+               branching=False):
     """Solves every CNF formula in a directory.
 
     Args:
@@ -17,6 +18,7 @@ def sat_solver(inputDirectory, verbose=False, timed=False, log=False, bruteForce
         bruteForce: Also solve by exhaustive search (formulas with at most 30 variables).
         approximation: Also solve with a known SAT solver (MiniSat 2.2 via python-sat).
         count: Only state SATISFIABLE / UNSATISFIABLE / UNKNOWN instead of the assignment.
+        branching: Branch on a clause falsified by the MIDS search (off by default).
     """
 
     file_names = utils.get_file_names(inputDirectory)
@@ -25,7 +27,7 @@ def sat_solver(inputDirectory, verbose=False, timed=False, log=False, bruteForce
         for file_name in sorted(file_names):
             inputFile = f"{inputDirectory}/{file_name}"
             print(f"Test: {file_name}")
-            app.sat_solver(inputFile, verbose, timed, log, bruteForce, approximation, count)
+            app.sat_solver(inputFile, verbose, timed, log, bruteForce, approximation, count, branching)
 
 def main():
     
@@ -38,7 +40,9 @@ def main():
     helper.add_argument('-v', '--verbose', action='store_true', help='Enable verbose output')
     helper.add_argument('-t', '--timer', action='store_true', help='Enable timer output')
     helper.add_argument('-l', '--log', action='store_true', help='Enable file logging')
-    helper.add_argument('--version', action='version', version='%(prog)s 0.0.6')
+    helper.add_argument('--branching', action='store_true', help='branch on a clause falsified by the MIDS search '
+                        '(off by default; with it an UNSATISFIABLE answer can be proved by branching)')
+    helper.add_argument('--version', action='version', version='%(prog)s 0.0.7')
 
     # Initialize the parameters
     args = helper.parse_args()
@@ -48,7 +52,8 @@ def main():
                log=args.log,
                bruteForce=args.bruteForce,
                approximation=args.approximation,
-               count=args.count)
+               count=args.count,
+               branching=args.branching)
 
 if __name__ == "__main__":
     main()

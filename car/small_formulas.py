@@ -1,7 +1,7 @@
 # Experiment: correctness of satypy on very small CNF formulas.
 #
 # Each formula is decided by satypy (reduction to the direct MIDS graph of the CNF, one edge x--not x per variable,
-# MIDS search with the clause vertices forbidden, with branching) and by exhaustive search over all assignments, and the two answers are compared.
+# MIDS search with the clause vertices forbidden, with branching when --branching is given) and by exhaustive search over all assignments, and the two answers are compared.
 # The formulas are random k-CNF formulas with few variables (utils.random_formula) and the small DIMACS files of the
 # repository (at most --max-file-variables variables).
 #
@@ -38,12 +38,12 @@ COLUMNS = ["name", "variables", "clauses", "expected", "answer", "correct", "sta
            "mids_edges", "mids_max_degree", "mids_unsatisfied", "mids_size", "seconds"]
 
 
-def run(name, formula):
+def run(name, formula, branching=False):
     variables = {abs(lit) for clause in formula for lit in clause}
     expected, _ = utils.brute_force_solve(formula)
     stats = {}
     started = time.time()
-    satisfiability, answer = algorithm.solve(formula, stats=stats)
+    satisfiability, answer = algorithm.solve(formula, stats=stats, branching=branching)
     seconds = time.time() - started
     if satisfiability is True:
         correct = expected and utils.satisfies(formula, answer)
@@ -73,6 +73,7 @@ def main():
     arguments.add_argument("--max-file-variables", type=int, default=10,
                            help="largest number of variables of a DIMACS file to include (default 10)")
     arguments.add_argument("--no-files", action="store_true", help="only random formulas")
+    arguments.add_argument("--branching", action="store_true", help="branch on a clause falsified by the MIDS search (off by default)")
     arguments.add_argument("-o", "--output", default=os.path.join(REPO, "car", "small_formulas_results.csv"))
     args = arguments.parse_args()
 
@@ -99,7 +100,7 @@ def main():
     print(f"{'name':<44}{'V':>3}{'m':>4} {'expected':<6} {'answer':<8} {'correct':<8} {'stage':<26}"
           f"{'n':>7}{'unsat':>7}{'|S|':>8}")
     for name, formula in instances:
-        row = run(name, formula)
+        row = run(name, formula, args.branching)
         rows.append(row)
         print(f"{name:<44}{row['variables']:>3}{row['clauses']:>4} {row['expected']:<6} {row['answer']:<8} "
               f"{row['correct']:<8} {row['stage']:<26}{row.get('mids_vertices', ''):>7}"

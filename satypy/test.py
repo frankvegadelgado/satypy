@@ -28,7 +28,10 @@ def main():
                         help="write each generated formula to a DIMACS file in the current directory")
     helper.add_argument("-v", "--verbose", action="store_true", help="enable verbose output")
     helper.add_argument("-l", "--log", action="store_true", help="enable file logging")
-    helper.add_argument("--version", action="version", version="%(prog)s 0.0.6")
+    helper.add_argument("--branching", action="store_true",
+                        help="branch on a clause falsified by the MIDS search (off by default; with it an "
+                             "UNSATISFIABLE answer can be proved by branching)")
+    helper.add_argument("--version", action="version", version="%(prog)s 0.0.7")
     args = helper.parse_args()
 
     logger = applogger.Logger(applogger.FileLogger() if args.log else applogger.ConsoleLogger(args.verbose))
@@ -65,7 +68,7 @@ def main():
 
         logger.info("Our Algorithm started")
         started = time.time()
-        satisfiability, answer = algorithm.solve(formula, logger)
+        satisfiability, answer = algorithm.solve(formula, logger, branching=args.branching)
         logger.info(f"Our Algorithm done in: {(time.time() - started) * 1000.0} milliseconds")
         report(f"{i + 1}-SatyPy Test: {utils.string_result_format(satisfiability, answer, args.count)}")
 

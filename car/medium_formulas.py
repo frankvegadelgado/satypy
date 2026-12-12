@@ -1,7 +1,7 @@
 # Experiment: satypy on medium-size random CNF formulas (tens to hundreds of variables).
 #
 # Each formula is decided by satypy (reduction to the direct MIDS graph of the CNF, one edge x--not x per variable,
-# MIDS search with the clause vertices forbidden, with branching) and by MiniSat (python-sat) as the reference, and the answers are compared. The
+# MIDS search with the clause vertices forbidden, with branching when --branching is given) and by MiniSat (python-sat) as the reference, and the answers are compared. The
 # formulas are random k-CNF formulas with `variables` variables and round(ratio * variables) clauses
 # (utils.random_formula); the ratios around 4.27 are the hard region of random 3-SAT, where both outcomes appear.
 # MiniSat runs with a conflict budget (--reference-conflicts); when it does not finish, the formula has no reference
@@ -45,14 +45,14 @@ def reference_solve(formula, conflicts):
         return solver.solve_limited()
 
 
-def run(name, formula, ratio, conflicts):
+def run(name, formula, ratio, conflicts, branching=False):
     variables = {abs(lit) for clause in formula for lit in clause}
     started = time.time()
     expected = reference_solve(formula, conflicts)
     reference_seconds = time.time() - started
     stats = {}
     started = time.time()
-    satisfiability, answer = algorithm.solve(formula, stats=stats)
+    satisfiability, answer = algorithm.solve(formula, stats=stats, branching=branching)
     satypy_seconds = time.time() - started
     if satisfiability is True:
         correct = utils.satisfies(formula, answer) and expected is not False
@@ -84,6 +84,7 @@ def benchmark(defaults, default_output):
     arguments.add_argument("--seed", type=int, default=2026, help="random seed (default 2026)")
     arguments.add_argument("--reference-conflicts", type=int, default=defaults["conflicts"],
                            help=f"conflict budget of MiniSat (default {defaults['conflicts']})")
+    arguments.add_argument("--branching", action="store_true", help="branch on a clause falsified by the MIDS search (off by default)")
     arguments.add_argument("-o", "--output", default=default_output)
     args = arguments.parse_args()
 
@@ -97,7 +98,7 @@ def benchmark(defaults, default_output):
             for repetition in range(args.repeat):
                 formula = utils.random_formula(num_variables, num_clauses, clause_size=args.width, rng=rng)
                 name = f"random-v{num_variables}-r{ratio:g}-k{args.width}-{repetition}"
-                row = run(name, formula, ratio, args.reference_conflicts)
+                row = run(name, formula, ratio, args.reference_conflicts, args.branching)
                 rows.append(row)
                 print(f"{name:<34}{row['variables']:>6}{row['clauses']:>7} {row['reference']:<8} {row['answer']:<8} "
                       f"{row['correct']:<8} {row['stage']:<26}{row.get('mids_vertices', ''):>9}"

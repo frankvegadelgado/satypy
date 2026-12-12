@@ -8,9 +8,13 @@ SatyPy decides Boolean formulas in CNF by reducing them directly to **Minimum In
 every literal and for every clause, one independence edge between the two literals of each variable, and each clause
 adjacent to its literals. An independent dominating set of this graph without clause vertices is exactly a satisfying
 assignment: one literal per variable (the independence edge) and every clause dominated by a true literal. SatyPy asks the
-MIDS search of Siriaisa (`satypy.siriaisa`) for such a set, with the clause vertices as its forbidden vertices. Every
-`SATISFIABLE` comes with a checked assignment. `UNSATISFIABLE` is printed when an exact stage proves it, when every branch is
-proved unsatisfiable, or, if `algorithm.ASSUME_SEARCH_COMPLETE` is True, at the deepest level, under the assumption that the
+MIDS search of Siriaisa (`satypy.siriaisa`, Siriaisa 0.1.0) for such a set, with the clause vertices as its forbidden
+vertices. When the search fails, Siriaisa runs on the graph with `W` copies of every clause vertex (`W` the largest clause
+width), whose `2N` literal vertices form a feedback vertex set given to its almost-tree strategy `c0`: a set of at most `N`
+vertices is a satisfying assignment, and when `c0` tries every independent subset of the literal vertices a larger set proves
+the formula unsatisfiable. Every `SATISFIABLE` comes with a checked assignment. `UNSATISFIABLE` is printed when an exact
+stage proves it, when every branch is proved unsatisfiable (branching is off by default and is turned on with
+`--branching`), or, if `algorithm.ASSUME_SEARCH_COMPLETE` is True, at the deepest level, under the assumption that the
 search finds such a set whenever one exists; with the assumption off (`ASSUME_SEARCH_COMPLETE = False`) the answer there is
 `UNKNOWN` (see [What Is Proved and What Is Assumed](#what-is-proved-and-what-is-assumed)).
 
@@ -118,21 +122,28 @@ SatyPy prints its answer in the DIMACS output format.
   assignment has been checked against every clause of the input.
 
 - **Unsatisfiable:** `s UNSATISFIABLE`, when an exact stage proves it, when every branch on a clause falsified by the
-  set found by the search is unsatisfiable, or, at the deepest level, when the search leaves vertices undominated and
+  set found by the search is unsatisfiable (only with `--branching`), or, at the deepest level, when the search leaves vertices undominated and
   `algorithm.ASSUME_SEARCH_COMPLETE` is True (the default; this answer is an assumption, not a proof).
 
 - **Comment lines:** before the answer, SatyPy prints DIMACS comment lines (`c ...`) that report what the MIDS stage
   found and, when the formula is decided, a line `c decided by: ...` naming the stage that decided it (empty clause,
-  simplification, XOR constraints, 2-SAT, MIDS graph, branching, or MIDS graph under the assumption).
+  simplification, XOR constraints, 2-SAT, MIDS graph, Siriaisa on the graph with clause copies, Siriaisa's `c0`
+  certificate, branching, or MIDS graph under the assumption).
 
-- **Undecided:** `s UNKNOWN`, preceded by the comment lines. It is printed when the assignment of a set that dominates every
-  vertex does not satisfy the formula, or, only with `ASSUME_SEARCH_COMPLETE = False`, when the search leaves vertices
-  undominated and branching decides nothing.
+- **Undecided:** `s UNKNOWN` is not printed with the default settings: with or without branching, every answer is
+  `s SATISFIABLE` or `s UNSATISFIABLE`. It is printed, preceded by the comment lines, only with
+  `ASSUME_SEARCH_COMPLETE = False`, when the MIDS stages leave the formula undecided and branching decides nothing.
 
 ## Examples
 
 The directory `benchmarks/test_formulas` contains five small formulas; `planted_unique_v6_2.cnf` (6 variables, 16
-clauses, a single satisfying assignment) exercises the branching step.
+clauses, a single satisfying assignment) exercises the branching step (`--branching`). With branching, an unsatisfiable
+formula on which the MIDS stages decide nothing is answered `s UNSATISFIABLE` with the comment line
+`c decided by: branching on the clause ... (every branch unsatisfiable)` (stage `mids (branching)`):
+
+```bash
+saty -i benchmarks/simple/aim-50-1_6-no-1.cnf --branching -l
+```
 
 ```
 saty -i benchmarks/test_formulas/formula2.cnf
@@ -152,7 +163,7 @@ saty -h
 This will display the help message, which provides information about the available options and their usage:
 
 ```bash
-usage: saty [-h] -i INPUTFILE [-a] [-b] [-c] [-v] [-t] [-l] [--version]
+usage: saty [-h] -i INPUTFILE [-a] [-b] [-c] [-v] [-t] [-l] [--branching] [--version]
 
 Solve the Boolean Satisfiability (SAT) problem using a DIMACS file as input.
 
@@ -166,6 +177,8 @@ options:
   -v, --verbose         Enable verbose output
   -t, --timer           Enable timer output
   -l, --log             Enable file logging
+  --branching           branch on a clause falsified by the MIDS search (off by default; with it an UNSATISFIABLE answer can be
+                        proved by branching)
   --version             show program's version number and exit
 ```
 
@@ -179,6 +192,7 @@ Available Options:
     -v, --verbose: Enables verbose output, providing more detailed information about the solver's progress.
     -t, --timer: Enables timer output, displaying the time taken by the solver to find a solution.
     -l, --log: Enables file logging, writing detailed information about the solver's execution to a log file.
+    --branching: Turns on the branching on a clause falsified by the MIDS search (off by default).
 
 With `-a` or `-b` every answer is prefixed by its source and any disagreement is reported, for example:
 
@@ -204,7 +218,7 @@ batch_saty -h
 This will display the following help information:
 
 ```bash
-usage: batch_saty [-h] -i INPUTDIRECTORY [-a] [-b] [-c] [-v] [-t] [-l] [--version]
+usage: batch_saty [-h] -i INPUTDIRECTORY [-a] [-b] [-c] [-v] [-t] [-l] [--branching] [--version]
 
 Solve the Boolean Satisfiability (SAT) problem using a directory with DIMACS files as input.
 
@@ -218,6 +232,8 @@ options:
   -v, --verbose         Enable verbose output
   -t, --timer           Enable timer output
   -l, --log             Enable file logging
+  --branching           branch on a clause falsified by the MIDS search (off by default; with it an UNSATISFIABLE answer can be
+                        proved by branching)
   --version             show program's version number and exit
 ```
 
@@ -233,7 +249,7 @@ test_saty -h
 ```
 
 ```bash
-usage: test_saty [-h] -d DIMENSION [-m CLAUSES] [-k WIDTH] [-n NUM_TESTS] [-g] [-r SEED] [-a] [-b] [-c] [-w] [-v] [-l] [--version]
+usage: test_saty [-h] -d DIMENSION [-m CLAUSES] [-k WIDTH] [-n NUM_TESTS] [-g] [-r SEED] [-a] [-b] [-c] [-w] [-v] [-l] [--branching] [--version]
 
 options:
   -d DIMENSION, --dimension DIMENSION   number of variables of each formula
@@ -248,6 +264,7 @@ options:
   -w, --write                           write each generated formula to a DIMACS file in the current directory
   -v, --verbose                         enable verbose output
   -l, --log                             enable file logging
+  --branching                           branch on a clause falsified by the MIDS search (off by default)
 ```
 
 Example:
@@ -285,24 +302,38 @@ Variable IDs may be any positive integers (not necessarily `1..n`, contiguous, o
    literal); with probability 0.02 a random candidate is taken instead. After every step the weight of every undominated
    vertex grows by one (halved when the mean exceeds 50), and the work is bounded by `max(50(n + m), 400000)` units, so
    the search is linear for fixed parameters. It returns the independent set with fewest undominated vertices that it met;
-   the set is a dominating set exactly when it leaves none. The search of the formula given to `solve` (which runs once) gets `max(1 + 2d, R/10)` times that work, `d` being the branching depth and `R` the number of searches that the whole branching runs at most (so the extra work is at most a tenth of the work of the branching); the searches of the branches get the work above. Then:
+   the set is a dominating set exactly when it leaves none. The search of the formula given to `solve` (which runs once) gets `max(1 + 2d, R/10)` times that work, `d` being the branching depth (`algorithm.default_branch_depth`, also when branching is off) and `R` the number of searches that the whole branching runs at most (so the extra work is at most a tenth of the work of the branching); the searches of the branches get the work above. Then:
    - if it leaves no vertex undominated, `reduction.decode_mids` reads the literals of its vertices; the completed
-     assignment is verified against the input (`s SATISFIABLE`), and if it does not satisfy the formula the answer is
-     `s UNKNOWN`;
+     assignment is verified against the input (`s SATISFIABLE`), and if it does not satisfy the formula step 7 runs;
    - otherwise step 7 runs.
-7. **Branching on a clause falsified by the set found by the search** (`algorithm._branch`, up to depth
+7. **Siriaisa 0.1.0 on the graph with clause copies** (`algorithm.siriaisa_on_copies`, on
+   `reduction.reduce_cnf_to_mids_copies`): the graph `G_{φ,W}` has the `2N` literal vertices and the independence edges
+   of step 5, and `W` copies of every clause vertex, `W` the largest number of literals in a clause, each copy adjacent
+   to the vertices of the literals of its clause. The `2N` literal vertices form a feedback vertex set (the clause copies
+   are pairwise non-adjacent), and they are given to Siriaisa's strategy `c0` as its modulator `X`, with `N` as the
+   lower bound. `c0` builds, for an independent set `I ⊆ X`, the set `I`, a minimum independent dominating set of the
+   forest of the vertices outside `X` with no neighbour in `I` (tree dynamic program), and a maximal independent set of
+   the vertices of `X` left undominated; when `|X| ≤ 8` it tries every independent `I ⊆ X`, otherwise it takes `I` from
+   the other strategies of Siriaisa (guided choices). The improvers of Siriaisa are turned off
+   (`algorithm.SIRIAISA_BUDGETS`), so the stage runs in linear time. Then:
+   - Siriaisa's set has at most `N` vertices: its literals are verified against the input (`s SATISFIABLE`);
+   - it has more than `N` vertices and `c0` tried every independent `I ⊆ X` (`2N ≤ 8`): `s UNSATISFIABLE`, proved;
+   - otherwise step 8 runs.
+8. **Branching on a clause falsified by the set found by the search** (off by default; turned on by `--branching`,
+   `algorithm.solve(formula, branching=True)` or `algorithm.BRANCHING = True`; `algorithm._branch`, up to depth
    `d = max(2, ⌊log₃(m + n)⌋)`, `algorithm.default_branch_depth`, with `m` clauses and `n` variables in the input): the
    literals of the set, completed with False, either satisfy the formula (`s SATISFIABLE`) or falsify some clauses.
-   SatyPy takes a shortest falsified clause `C` and decides every formula `φ ∧ ℓ`, `ℓ ∈ C`, with steps 2 and 4–7 and one level
+   SatyPy takes a shortest falsified clause `C` and decides every formula `φ ∧ ℓ`, `ℓ ∈ C`, with steps 2 and 4–8 and one level
    less: the formula implies `C`, so it is satisfiable exactly when some branch is.
    - some branch satisfiable: `s SATISFIABLE`, with the checked assignment of that branch;
    - every branch unsatisfiable: `s UNSATISFIABLE`;
-   - at depth 0 (no branching left): `s UNSATISFIABLE` if `algorithm.ASSUME_SEARCH_COMPLETE` is True, `s UNKNOWN`
+   - at depth 0 (no branching left, or branching off): `s UNSATISFIABLE` if `algorithm.ASSUME_SEARCH_COMPLETE` is True, `s UNKNOWN`
      otherwise.
 
 `s SATISFIABLE` is printed only after the assignment has been checked to be consistent and to contain a literal of
 every clause of the input (a final certification gate in `algorithm.solve`). `s UNSATISFIABLE` comes from steps 1–4, from
-the branching, or from the assumption at depth 0. `algorithm.solve(formula, branch_depth=0)` gives the answer without
+step 7 when `c0` tried every independent subset of the literal vertices, from the branching, or from the assumption at
+depth 0. Without branching (the default) the depth is 0; the search of step 6 gets the same work with and without
 branching. Use `-l` to see the stages of the formula in `app.log`; the answer is also printed on the console.
 
 ## What Is Proved and What Is Assumed
@@ -320,13 +351,26 @@ Write `N` for the number of variables of the residual formula and `G` for its MI
   literal per variable, and every clause vertex is adjacent to a vertex of `S`, a true literal of that clause. Conversely
   an assignment gives such a set. So `G` has an independent dominating set without clause vertices exactly when the
   formula is satisfiable, and its size is then `N`.
+- *The graph with clause copies.* In `G_{φ,W}` the `2N` literal vertices form a feedback vertex set. An independent
+  dominating set that holds a copy of a clause holds all its `W` copies (they have the same neighbours and are not
+  adjacent). If it holds the copies of `k ≥ 1` clauses, a variable with no literal vertex in the set has both literal
+  vertices dominated by held copies of two different clauses (a clause holds at most one literal of each variable), so
+  there are at most `kW/2` such variables and none when `k = 1`; the set has at least `kW + N − kW/2 ≥ N + W`
+  vertices. So an independent dominating set with at most `N` vertices holds no clause copy and its literals satisfy the
+  formula, the minimum is `N` when the formula is satisfiable, and at least `N + W` when it is not.
+- *The certificate of `c0`.* For a satisfying assignment `τ`, the set `I` of the vertices of its true literals is an
+  independent subset of the literal vertices; every clause copy and every other literal vertex has a neighbour in `I`,
+  so `c0` forms the set `I` itself, with `N` vertices. When `c0` tries every independent subset (`2N ≤ 8`), Siriaisa's
+  set, no larger than that of `c0`, has at most `N` vertices whenever the formula is satisfiable; a set with more than
+  `N` vertices proves the formula unsatisfiable.
 - *The XOR constraints.* `2^(k-1)` clauses over `k` variables whose falsifying assignments all have the same parity
   forbid exactly the assignments of that parity, so they are the equation `x_1 + … + x_k = b` (mod 2). If the
   linear system of the equations of a formula is inconsistent, the formula is unsatisfiable; every equation that
   follows from the system holds in every model, so the clauses of such an equation are implied by the formula and
   adding them changes neither its models nor its satisfiability.
 - *The answers.* Every `SATISFIABLE` answer carries a checked assignment. `UNSATISFIABLE` comes from the exact stages
-  1–4, from branching when every branch is unsatisfiable, or, at depth 0, from the assumption below.
+  1–4, from the certificate of `c0` in step 7, from branching when every branch is unsatisfiable, or, at depth 0, from
+  the assumption below.
 - *Branching.* Splitting on a clause is exact, and branching to depth `d` runs the MIDS stage at most
   `1 + w + … + w^d` times (`w` the largest clause width). With `d = max(2, ⌊log₃(m + n)⌋)` and `w = 3` that is
   `(3^(d+1) − 1)/2 ≤ max(13, 3(m + n)/2)` runs.
@@ -334,14 +378,31 @@ Write `N` for the number of variables of the residual formula and `G` for its MI
 **Not proved.**
 
 - *The assumption.* `UNSATISFIABLE` at depth 0 assumes that the search finds an independent dominating set without clause
-  vertices whenever one exists. Deciding whether one exists is deciding satisfiability, so the search is a heuristic and
+  vertices whenever one exists (and Siriaisa, when `c0` does not try every independent subset of the literal vertices, one
+  with `N` vertices). Deciding whether one exists is deciding satisfiability, so the search is a heuristic and
   this answer is not a proof; `ASSUME_SEARCH_COMPLETE = False` turns it into `UNKNOWN`.
 
 ## Running the Experiments
 
-The folder `car/` contains three experiment scripts. All run from the repository root (or from `car/`) with or without
-SatyPy installed: they use the repository's own `satypy/` (Siriaisa included). `networkx` must be installed, and
-`python-sat` for the comparison with MiniSat.
+The folder `car/` contains the experiment scripts and `car/run_all.py`, which runs them one after another. All run from
+the repository root (or from `car/`) with or without SatyPy installed: they use the repository's own `satypy/` (Siriaisa
+included). `networkx` must be installed, and `python-sat` for the comparison with MiniSat.
+
+**`car/run_all.py`** runs `small_formulas.py`, `medium_formulas.py`, `large_formulas.py` and `counterexample_search.py`
+in this order, each as a separate process with its default arguments (or small sizes with `--quick`). The output of each
+script is shown on the console and written to `car/results/run_all/<script>.log`, and `car/results/run_all/summary.csv`
+records the status, exit code and time of each script.
+
+```bash
+python car/run_all.py
+python car/run_all.py --quick
+python car/run_all.py --only small_formulas medium_formulas
+python car/run_all.py --skip large_formulas --keep-going
+python car/run_all.py --branching
+```
+
+With `--branching`, `run_all.py` passes `--branching` to every script, which then runs SatyPy with its branching turned
+on.
 
 **`car/small_formulas.py`** decides every formula with SatyPy and with exhaustive search over all assignments and
 compares the answers. Its formulas are the small DIMACS files of `benchmarks/simple` and `benchmarks/test_formulas`
@@ -362,6 +423,7 @@ python car/small_formulas.py --no-files --width 4
 | `--seed S` | random seed (2026) |
 | `--max-file-variables V` | largest DIMACS file included (10) |
 | `--no-files` | random formulas only |
+| `--branching` | SatyPy with its branching turned on (off) |
 | `-o FILE` | output CSV (`car/small_formulas_results.csv`) |
 
 For each formula it prints and writes the expected answer, SatyPy's answer, whether it is correct, the deciding stage,
@@ -387,6 +449,7 @@ python car/large_formulas.py --variables 100 200 --ratios 4.27 --repeat 3 --refe
 | `--repeat R` | random formulas per setting (5; 3) |
 | `--seed S` | random seed (2026) |
 | `--reference-conflicts C` | conflict budget of MiniSat (1000000; 2000000) |
+| `--branching` | SatyPy with its branching turned on (off) |
 | `-o FILE` | output CSV (`car/medium_formulas_results.csv`, `car/large_formulas_results.csv`) |
 
 For each formula they print and write MiniSat's answer, SatyPy's answer and its correctness, the deciding stage, the
